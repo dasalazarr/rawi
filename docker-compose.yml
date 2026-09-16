@@ -1,0 +1,127 @@
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    container_name: oratorium-postgres
+    environment:
+      POSTGRES_DB: oratorium
+      POSTGRES_USER: ${DB_USER:-oratorium}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Database password required}
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./scripts/init-db.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-oratorium}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - oratorium-network
+
+  # Redis Cache & Session Store
+  redis:
+    image: redis:7-alpine
+    container_name: oratorium-redis
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:?Redis password required}
+    healthcheck:
+      test: ["CMD", "redis-cli", "--raw", "incr", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - oratorium-network
+
+  # FastAPI Backend
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: oratorium-api
+    ports:
+      - "${API_PORT:-8000}:8000"
+    environment:
+      # Database
+      DATABASE_URL: postgresql://${DB_USER:-oratorium}:${DB_PASSWORD}@postgres:5432/oratorium
+      
+      # Redis
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      
+      # External APIs
+      DEEPGRAM_API_KEY: ${DEEPGRAM_API_KEY:?Deepgram API key required}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:?DeepSeek API key required}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      
+      # App Config
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      JWT_SECRET: ${JWT_SECRET:?JWT secret required}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+      
+      # Limits
+      FREE_TIER_WORDS_WEEK: ${FREE_TIER_WORDS_WEEK:-2000}
+      MAX_AUDIO_DURATION_SEC: ${MAX_AUDIO_DURATION_SEC:-120}
+      
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./backend:/app
+      - api_logs:/app/logs
+    command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+    networks:
+      - oratorium-network
+
+  # Analytics Agent (Background Worker)
+  analytics-agent:
+    build:
+      context: ./agents/analytics_agent
+      dockerfile: Dockerfile
+    container_name: oratorium-analytics-agent
+    environment:
+      DATABASE_URL: postgresql://${DB_USER:-oratorium}:${DB_PASSWORD}@postgres:5432/oratorium
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      AGENT_NAME: analytics_agent
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./agents/analytics_agent:/app
+    networks:
+      - oratorium-network
+
+  # (Opcional) Adminer - Database UI
+  adminer:
+    image: adminer:latest
+    container_name: oratorium-adminer
+    ports:
+      - "${ADMINER_PORT:-8080}:8080"
+    environment:
+      ADMINER_DEFAULT_SERVER: postgres
+    depends_on:
+      - postgres
+    networks:
+      - oratorium-network
+    profiles:
+      - debug  # Solo se levanta con: docker-compose --profile debug up
+
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+  api_logs:
+    driver: local
+
+networks:
+  oratorium-network:
+    driver: bridge

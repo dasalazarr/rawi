@@ -1,0 +1,42 @@
+# Secrets
+.env
+.env.local
+.env.*.local
+
+# Business/strategy docs — not part of the public repo
+business-plan.md
+building-in-public-plan.md
+documentation-guide.md
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+
+# Swift / Xcode / SwiftPM
+.build/
+.swiftpm/
+build/
+*.xcuserstate
+xcuserdata/
+DerivedData/
+
+# Node (web tooling, if any)
+node_modules/
+dist/
+
+# OS
+.DS_Store
+
+# Editors
+.vscode/
+.idea/
+
+# Logs
+*.log
+
+# Grabaciones locales
+backend/uploads/
